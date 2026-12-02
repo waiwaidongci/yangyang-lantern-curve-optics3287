@@ -4,6 +4,8 @@ from redis.exceptions import RedisError
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
 
+import logging
+
 
 class Problem(Exception):
     def __init__(self, status: int, code: str, detail: str):
@@ -25,7 +27,15 @@ async def unavailable(request: Request, _error) -> JSONResponse:
     return await problem_response(request, Problem(503, "dependency_unavailable", "Storage is temporarily unavailable."))
 
 
+async def internal_error(request: Request, error: Exception) -> JSONResponse:
+    logging.getLogger(__name__).exception("Unhandled request error")
+    return await problem_response(
+        request, Problem(500, "internal_error", "The request could not be completed.")
+    )
+
+
 def configure_errors(app) -> None:
     app.add_exception_handler(Problem, problem_response)
+    app.add_exception_handler(Exception, internal_error)
     for error in (RedisError, OperationalError, PoolTimeout):
         app.add_exception_handler(error, unavailable)

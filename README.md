@@ -55,6 +55,20 @@ curl --fail http://127.0.0.1:18311/api/auth/login \
 
 检查容量为 0、5、覆盖全部候选时的装架变化，核对两个及以上家族至少各一件有参考样可供带去，并用不可能的几何尺寸验证失败记录。
 
+## 跨班族互认与量弧签收接续
+
+每批（一个导入批次）只认一份获批分群：即该批次一个 `succeeded` 且经 reviewer `approve` 的运行报告。族号 `F1/F2…` 只在该运行内有意义，所有族引用都是 `(run_id, family)`，不存在全局族号。
+
+同一张纸样（批次内唯一的样片 `id`，即随实物流转的样片号）在两个获批分群中都归入真实家族（非 `unassigned`）时，两个 `(批, 族)` 才构成一条**互认链接**，共享样片就是互认凭据；互认图由运行报告与更正记录实时推导，可跨班接续前班的量弧签收。
+
+- `GET /api/recognition/graph`（别名 `/api/recognition/mutual-recognitions`、`/api/mutual-recognitions`）返回全部族节点、互认链接（含见证样片）、连通分量与同批双族冲突标记；`GET /api/runs/{run_id}/mutual-recognitions` 给出单批视图。
+- `POST /api/runs/{run_id}/handoffs` 为该批家族物化待签交接单（body 可传 `{"families":["F1"]}`、`{"family":"F1"}`、`{"capacity":5}` 或空体表示全部家族；幂等）。`GET /api/runs/{run_id}/handoffs` 列出交接单及其实时互认状态。
+- 互认连通分量一旦牵到**同一批的两个族**，分量内所有相关待签交接自动置为 `stopped`（`stop_reason=same_batch_family_conflict`），签收返回 `409 recognition_conflict`。
+- 迟到的认错记录用 `POST /api/recognition/corrections`（或 `POST /api/runs/{run_id}/recognition-corrections`）提交 `{run_id, sample_id, wrong_family?, reason}`；更正撤掉该样片的错认边并立即重算：冲突消解后，仍有有效互认的 `stopped` 交接恢复为 `pending`，失去全部互认的保持停止（`stop_reason=no_mutual_recognition`）。
+- 前班对某族的原量弧签收用 `POST /api/handoffs/{order_id}/sign` 提交 `{"credential":{"measurements":[{"sample_id":"…","arc_after_open_mm":239.0}]}}`，落单时冻结量弧凭据与当时的认族凭据快照，单据为 `kind=original`。
+- 本班沿互认接续前班签收用 `POST /api/handoffs/{order_id}/continue`（body `{"source_order_id":<前班原单或转签单>}`，别名 `/transfer`；另有 `POST /api/runs/{run_id}/family-handoffs/continue` 按 `{family, source_order_id}` 接续）。落单在同一把互认咨询锁内重验当前互认：链接已被更正撤掉时返回 `409 mutual_recognition_required`，交接保持待签。更正与签收并发时据此串行化。
+- 转签单 `kind=transfer` 不产生新的量弧凭据：其 `arc_credential` 从链路根的原单复制并带 `provenance`，`root_order_id` 始终指向最初的原单。`GET /api/handoffs/{order_id}` 回读单据与 `original_credential`；`GET /api/handoffs/{order_id}/credential` 按原单回读当时冻结的认族凭据与量弧凭据。已签单据不可重复签收（`409 handoff_already_signed`），其历史快照不因后续更正改变。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。

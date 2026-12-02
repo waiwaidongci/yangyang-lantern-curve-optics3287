@@ -28,4 +28,16 @@ def decide(run_id, actor_id, data):
             raise Problem(409, "gate_not_met", "The reported value did not meet the handoff rule.")
         review = reviews.create(conn, run_id, actor_id, data)
         audit.record(conn, actor_id, "review.finalized", run_id, {"verdict": data.verdict.value})
-        return review
+        approved = data.verdict == Verdict.APPROVE
+    if approved:
+        # A newly approved clustering can create or resolve cross-batch
+        # mutual recognition; re-evaluate persisted pending handovers.
+        try:
+            from src.services import recognition as recognition_service
+
+            recognition_service.reconcile_all()
+        except Exception:  # noqa: BLE001 - the review itself is already committed
+            import logging
+
+            logging.getLogger(__name__).exception("Recognition reconciliation after review failed")
+    return review

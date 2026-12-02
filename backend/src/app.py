@@ -13,7 +13,7 @@ from src.enums import Role
 from src.errors import configure_errors
 from src.middleware import limit_body, request_context
 from src.models import audit
-from src.routes import auth, datasets, reviews, runs
+from src.routes import auth, datasets, recognition, reviews, runs
 from src.security import require
 
 
@@ -39,7 +39,7 @@ app = FastAPI(title=contract.TITLE, description=contract.WORKFLOW, version="1.0.
 configure_errors(app)
 app.middleware("http")(limit_body)
 app.middleware("http")(request_context)
-for router in (auth.router, datasets.router, runs.router, reviews.router):
+for router in (auth.router, datasets.router, runs.router, reviews.router, recognition.router):
     app.include_router(router, prefix="/api")
 
 
@@ -60,6 +60,15 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE, "handoff_route": "/api/runs/{run_id}/release/shade-template-checks",
+        "recognition": {
+            "graph_route": "/api/recognition/graph",
+            "correction_route": "/api/recognition/corrections",
+            "handoffs_route": "/api/runs/{run_id}/handoffs",
+            "sign_route": "/api/handoffs/{order_id}/sign",
+            "continue_route": "/api/handoffs/{order_id}/continue",
+            "rule": "Family numbers are scoped to one approved run; identical assigned paper sample ids across "
+                    "two approved batches establish mutual recognition and cross-shift arc sign-off continuation.",
+        },
     }
 
 
